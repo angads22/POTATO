@@ -58,13 +58,17 @@ open `godot/` in Godot 4.2+ and press F5, or run `cd PotatoSlicer && dotnet run`
 - **Five cut mechanics, all on the beat:**
   - *Slice*: cut on beat 3, when the cursor crosses the centre.
   - *Peel* (Purple Majesty): tap to start a gauge that fills over one bar, then tap again to lock it in the band.
-  - *Speed Cut* (Fingerling): a double-time sweep whose sweet spot shrinks every beat.
+  - *Speed Cut* (Fingerling): a double-time sweep (centred on beats 2 and 4) whose sweet spot shrinks every beat.
   - *Julienne* (King Edward): two cuts, on 3 and then on the next 1. You're scored on the worse of the two.
   - *Rotten Potato*: don't cut it. Press **X** to bin it.
-- **Golden potatoes** sweep double-time and pay 500 base points plus coins.
-- **The Colossal Spud** boss caps the championship with an HP bar and a theme of its own.
-- Combos, FEVER (4 bars of x2 plus a sparkle layer in the music), 3 lives, a life back
-  every other stage, and a quick-cut bonus.
+- **Golden potatoes** sweep double-time (beats 2 and 4) and pay 500 base points plus coins.
+- **The Colossal Spud** boss caps the championship with an HP bar and a theme of its own,
+  and comes back tougher after every fifth Endless wave. Stand still and it hits back.
+- **FEVER** is a meter: clean cuts fill it, a miss spills half. Full means x2 for 4 bars
+  plus a sparkle layer in the music, and every PERFECT holds it open longer.
+- Any cut short of PERFECT tells you how early or late it was, in ms. Cutting on the first
+  chance earns +25%. You have 3 lives, and win one back every other stage (in Endless, by
+  beating a boss).
 - **Results** show an S–D grade stamp, your PERFECT/GREAT/GOOD/MISS breakdown, accuracy,
   max combo and personal bests.
 
@@ -96,7 +100,8 @@ change the note grid, the density and the belt speed.
   multiply your slicing score.
 - **SPUD BLASTER:** a 3D first-person potato deathmatch. Practice against bots, host on
   your LAN, or host over the internet (automatic UPnP).
-- **LAN duel:** two players cut the same potato sequence side by side.
+- **LAN duel:** two players cut the same potato sequence side by side, and the
+  results screen names the winner.
 
 ## Controls
 
@@ -175,7 +180,7 @@ cd godot
 godot --headless --import .                                             # compile check
 godot --headless --path . res://tests/SmokeTest.tscn --quit-after 4000  # two stages + FEVER, on the beat
 godot --headless --path . res://tests/ConcertSmokeTest.tscn --quit-after 6000
-# …plus FarmSmokeTest, TownSmokeTest, FarmBalanceTest, FarmMigrationTest,
+# …plus KitchenRulesTest, FarmSmokeTest, TownSmokeTest, FarmBalanceTest, FarmMigrationTest,
 # FpsSmokeTest, BossSmokeTest (see CLAUDE.md)
 
 # Web edition

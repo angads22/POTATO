@@ -49,6 +49,18 @@ jobs:
           ~/godot-bin/godot --headless --path . res://tests/SmokeTest.tscn --quit-after 4000 2>&1 | tee smoke.log
           grep -q "SMOKE OK" smoke.log
 
+      # Rules the auto-players can't see: FEVER meter, quick cuts, beat lamps,
+      # Endless bosses, duel fairness and session clean-up.
+      - name: Headless kitchen rules test
+        timeout-minutes: 5
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/xdg-kitchen
+        run: |
+          cd godot
+          ~/godot-bin/godot --headless --path . res://tests/KitchenRulesTest.tscn --quit-after 20000 2>&1 | tee rules.log
+          grep -q "KITCHEN RULES OK" rules.log
+          ! grep -q "SCRIPT ERROR" rules.log
+
       # The farm-family steps each get a fresh user:// (their save-slot checks
       # assume one), and fail on any SCRIPT ERROR, runtime ones included. The
       # negated grep must stay the LAST line: bash -e ignores a failing `!`

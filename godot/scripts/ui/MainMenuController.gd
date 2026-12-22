@@ -66,6 +66,7 @@ var _prompt_sel: int = 0     # 0 = Sound on, 1 = Muted
 var _prompt_rects: Array[Rect2] = []
 
 func _ready():
+	MultiplayerManager.leave_game()   # whichever way the duel ended, it ends here
 	SaveDataManager.set_low_power_ok(true)
 	# The very first launch asks before making any noise (a classroom is quiet).
 	sound_prompt = not bool(SaveDataManager.settings.get("sound_prompted", false))

@@ -20,6 +20,7 @@ class CutResult:
 	var score_multiplier: float = 0.0
 	var time_taken: float = 0.0
 	var animation_trigger: String = ""
+	var offset_beats: float = NAN  # signed distance from the target beat (+ = late)
 
 # Shared layout for the bar-based mechanics (screen is 1280x720)
 const TRACK_X = 240.0
@@ -33,6 +34,7 @@ var potato_data: Dictionary
 var cut_result: CutResult = CutResult.new()
 var timer_started: float = 0.0
 var is_active: bool = false
+var ended: bool = false          # judged; the track lingers, frozen, and fades
 var beat_origin: float = 0.0
 
 # phase-continuous sweep state (see sweep_cursor / change_sweep)
@@ -49,6 +51,8 @@ func start_minigame(potato: Dictionary, origin_beat: float = -1.0e9):
 	_sweep_ref_beat = 0.0
 	_sweep_ref_phase = 0.0
 	is_active = true
+	ended = false
+	modulate.a = 1.0
 	minigame_started.emit()
 	queue_redraw()
 
@@ -65,18 +69,34 @@ func landed() -> bool:
 
 func end_minigame():
 	is_active = false
+	ended = true
 	cut_result.time_taken = elapsed()
 	minigame_completed.emit({
 		"quality": cut_result.quality,
 		"multiplier": cut_result.score_multiplier,
 		"animation": cut_result.animation_trigger,
 		"beat": beats(),
+		"quick": check_quick_cut(),
+		"offset_beats": cut_result.offset_beats,
 	})
 	queue_redraw()
+	# leave the frozen track up for a moment, so you can see where the cut fell
+	var tw := create_tween()
+	tw.tween_interval(0.25)
+	tw.tween_property(self, "modulate:a", 0.0, 0.25)
 
-# Quick-cut bonus window: GOOD+ cuts under 1.5s earn +25% in GameManager
+# Should _draw() paint anything? (true while playing and while fading out)
+func shown() -> bool:
+	return is_active or ended
+
+# Beats after the landing within which a cut counts as "quick" (+25%). It is
+# measured in beats, not seconds, so it always means "you took the first
+# chance" however fast the stage is.
+func quick_beats() -> float:
+	return 3.0
+
 func check_quick_cut() -> bool:
-	return cut_result.time_taken < 1.5
+	return not is_nan(cut_result.offset_beats) and beats() <= quick_beats()
 
 func _input(event: InputEvent):
 	if not is_active or beats() < -EARLY_GRACE:
@@ -127,6 +147,11 @@ func sweep_phase() -> float:
 func sweep_cursor() -> float:
 	var ph := fposmod(sweep_phase(), 2.0)
 	return ph if ph <= 1.0 else 2.0 - ph
+
+# Signed beats between now and the nearest centre crossing (+ = late).
+func sweep_offset() -> float:
+	var ph := sweep_phase()
+	return (ph - floorf(ph) - 0.5) * _sweep_beats
 
 # ────────────────────────────────────────────────────────
 #  Shared judging helpers

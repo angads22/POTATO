@@ -30,6 +30,10 @@ func start_minigame(potato: Dictionary, origin_beat: float = -1.0e9):
 	first_cursor = -1.0
 	done = false
 
+# both cuts on the first pass: 3, then the next 1
+func quick_beats() -> float:
+	return 5.0
+
 func _process(_delta):
 	if not is_active or done:
 		return
@@ -48,11 +52,13 @@ func _on_primary_input():
 	if done:
 		return
 	cursor = sweep_cursor()
+	var off := sweep_offset()
 	var q = judge(abs(cursor - 0.5), PERFECT_W, GREAT_W, GOOD_W)
 
 	if first_quality == "":
 		# First cut: remember it, speed up, start the follow-up window
 		first_quality = q
+		cut_result.offset_beats = off
 		first_cursor = cursor
 		change_sweep(FAST_SWEEP_BEATS)
 		second_deadline = maxf(0.0, beats()) + SECOND_CUT_BEATS
@@ -62,14 +68,16 @@ func _on_primary_input():
 		done = true
 		var worse = maxi(QUALITY_ORDER.find(first_quality), QUALITY_ORDER.find(q))
 		cut_result.quality = QUALITY_ORDER[worse]
+		if QUALITY_ORDER.find(q) >= QUALITY_ORDER.find(first_quality):
+			cut_result.offset_beats = off   # report the cut that set the grade
 		cut_result.score_multiplier = multiplier_for(cut_result.quality)
 		cut_result.animation_trigger = "julienne_" + cut_result.quality.to_lower()
 		end_minigame()
 
 func _draw():
-	if not is_active:
+	if not shown():
 		return
-	draw_timing_track(cursor, PERFECT_W, GREAT_W, GOOD_W, done)
+	draw_timing_track(cursor, PERFECT_W, GREAT_W, GOOD_W, done, [2] if first_quality == "" else [0])
 
 	# marker showing where the first cut landed
 	if first_cursor >= 0.0:

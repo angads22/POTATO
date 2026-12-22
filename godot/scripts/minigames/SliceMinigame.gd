@@ -4,7 +4,7 @@ class_name SliceMinigame
 # Slice/Dice — the classic sweeping cursor; press SPACE at the centre.
 # The sweep is locked to the music: it leaves the left end on the landing
 # downbeat and crosses the centre on beat 3 (the snare). Golden potatoes
-# sweep double-time — a cut on every beat — with slightly kinder windows.
+# sweep double-time — centred on beats 2 and 4 — with slightly kinder windows.
 
 const PERFECT_W = 0.02
 const GREAT_W = 0.05
@@ -40,6 +40,7 @@ func _on_primary_input():
 		return
 	has_cut = true
 	cursor = sweep_cursor()
+	cut_result.offset_beats = sweep_offset()
 	var q = judge(abs(cursor - 0.5), PERFECT_W * widen, GREAT_W * widen, GOOD_W * widen)
 	cut_result.quality = q
 	cut_result.score_multiplier = multiplier_for(q)
@@ -47,10 +48,11 @@ func _on_primary_input():
 	end_minigame()
 
 func _draw():
-	if not is_active:
+	if not shown():
 		return
-	draw_timing_track(cursor, PERFECT_W * widen, GREAT_W * widen, GOOD_W * widen, has_cut)
+	draw_timing_track(cursor, PERFECT_W * widen, GREAT_W * widen, GOOD_W * widen, has_cut,
+			[1, 3] if widen > 1.0 else [2])
 	if widen > 1.0:
-		draw_hint("[SPACE] GOLDEN! Double-time — cut on any beat!")
+		draw_hint("[SPACE] GOLDEN! Double-time — cut on beat 2 or 4!")
 	else:
 		draw_hint("[SPACE] Slice on beat 3 — when the cursor hits the centre!")

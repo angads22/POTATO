@@ -1,12 +1,20 @@
 {
 	"potatoes": [
-		{ "id": "russet",      "name": "Russet",       "mechanic": "slice",     "base_points": 100, "color": "#b87333", "rotten": false, "tier": 1 },
-		{ "id": "yukon_gold",  "name": "Yukon Gold",   "mechanic": "slice",     "base_points": 120, "color": "#e3c16f", "rotten": false, "tier": 2 },
-		{ "id": "red",         "name": "Red Potato",   "mechanic": "slice",     "base_points": 130, "color": "#a83232", "rotten": false, "tier": 3 },
-		{ "id": "purple",      "name": "Purple Majesty","mechanic": "peel",      "base_points": 150, "color": "#6a3b8f", "rotten": false, "tier": 4 },
-		{ "id": "fingerling",  "name": "Fingerling",   "mechanic": "speed_cut", "base_points": 180, "color": "#c9a14a", "rotten": false, "tier": 5 },
-		{ "id": "king_edward", "name": "King Edward",  "mechanic": "julienne",  "base_points": 200, "color": "#d8b878", "rotten": false, "tier": 6 },
-		{ "id": "golden",      "name": "Golden Potato","mechanic": "slice",     "base_points": 500, "color": "#ffd700", "rotten": false, "rare": true, "chance": 0.07, "coin_bonus": 15, "tier": 8 },
-		{ "id": "rotten",      "name": "Rotten Spud",  "mechanic": "dodge",     "base_points": 0,   "color": "#3a4a2a", "rotten": true }
+		{ "id": "russet",      "name": "Russet",       "mechanic": "slice",     "base_points": 100, "color": "#b87333", "rotten": false, "tier": 1,
+		  "look": { "w": 118, "h": 66, "skin": "netted", "flesh": "#f7ecc4" } },
+		{ "id": "yukon_gold",  "name": "Yukon Gold",   "mechanic": "slice",     "base_points": 120, "color": "#e3c16f", "rotten": false, "tier": 2,
+		  "look": { "w": 92, "h": 78, "skin": "smooth", "flesh": "#fbe28a" } },
+		{ "id": "red",         "name": "Red Potato",   "mechanic": "slice",     "base_points": 130, "color": "#a83232", "rotten": false, "tier": 3,
+		  "look": { "w": 80, "h": 74, "skin": "smooth", "flesh": "#fbf6e6" } },
+		{ "id": "purple",      "name": "Purple Majesty","mechanic": "peel",      "base_points": 150, "color": "#6a3b8f", "rotten": false, "tier": 4,
+		  "look": { "w": 106, "h": 64, "skin": "smooth", "flesh": "#c79be8" } },
+		{ "id": "fingerling",  "name": "Fingerling",   "mechanic": "speed_cut", "base_points": 180, "color": "#c9a14a", "rotten": false, "tier": 5,
+		  "look": { "w": 132, "h": 42, "skin": "knobbly", "flesh": "#fbe9a6" } },
+		{ "id": "king_edward", "name": "King Edward",  "mechanic": "julienne",  "base_points": 200, "color": "#d8b878", "rotten": false, "tier": 6,
+		  "look": { "w": 112, "h": 72, "skin": "blotched", "flesh": "#f9efcd" } },
+		{ "id": "golden",      "name": "Golden Potato","mechanic": "slice",     "base_points": 500, "color": "#ffd700", "rotten": false, "rare": true, "chance": 0.07, "coin_bonus": 15, "tier": 8,
+		  "look": { "w": 104, "h": 76, "skin": "smooth", "flesh": "#fff3a0" } },
+		{ "id": "rotten",      "name": "Rotten Spud",  "mechanic": "dodge",     "base_points": 0,   "color": "#3a4a2a", "rotten": true,
+		  "look": { "w": 100, "h": 72, "skin": "rotten", "flesh": "#8d9a4c" } }
 	]
 }

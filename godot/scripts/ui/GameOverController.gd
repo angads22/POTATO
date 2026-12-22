@@ -21,8 +21,11 @@ var t: float = 0.0
 var _ticked: int = 0
 var _stamped := false
 var _best_sfx := false
+var _buttons: Array = []   # [{rect, label, fn}] drawn this frame
+var _hover := -1
 
 func _ready():
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	var bg = KitchenBackground.new()
 	bg.show_board = false
 	add_child(bg)
@@ -58,7 +61,25 @@ func _new_best() -> bool:
 	return s.score > 0 and s.score > s.prev_best
 
 func _input(event: InputEvent):
+	if event is InputEventMouseMotion:
+		_hover = -1
+		for i in _buttons.size():
+			if _buttons[i].rect.has_point(event.position):
+				_hover = i
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if t < STAMP_AT:
+			t = STAMP_AT
+			return
+		for b in _buttons:
+			if b.rect.has_point(event.position):
+				b.fn.call()
+				return
+		return
 	if not (event is InputEventKey and event.pressed):
+		return
+	# held keys only repeat for Backspace
+	if event.echo and event.keycode != KEY_BACKSPACE:
 		return
 	# skip the count-up animation on the first key
 	if t < STAMP_AT:
@@ -99,6 +120,9 @@ func _submit_score():
 	AudioManager.play_sfx("coin_collect")
 
 func _play_again():
+	if MultiplayerManager.is_in_multiplayer:
+		_return_to_menu()   # a rematch needs a fresh lobby and seed
+		return
 	var mode: String = GameManager.current_state.mode
 	AudioManager.play_sfx("menu_select")
 	if mode == "concert":
@@ -142,10 +166,15 @@ func _draw():
 	if s.mode == "concert":
 		headline = "SONG CLEAR!" if s.last_victory else "BOOED OFF STAGE"
 	var head_color := Color.GOLD if s.last_victory else Color.ORANGE_RED
-	_text(font, headline, cx, 100, 44, head_color)
-	var sub := "%s · reached Stage %d" % [s.mode.capitalize().replace("_", " "), s.stage]
+	var sub := "%s · reached %s %d" % [s.mode.capitalize(), "Wave" if s.mode == "endless" else "Stage", s.stage]
 	if s.mode == "concert":
 		sub = "Concert · \"%s\" · %s" % [s.song_title, s.difficulty.capitalize()]
+	if MultiplayerManager.is_in_multiplayer:
+		var v := duel_verdict()
+		headline = v[0]
+		head_color = v[1]
+		sub = v[2]
+	_text(font, headline, cx, 100, 44, head_color)
 	_text(font, sub, cx, 132, 17, Color(0.72, 0.66, 0.56))
 
 	# ── left column: score + stats ──
@@ -213,12 +242,38 @@ func _draw():
 		_text(font, "★ RANK UP — %s! ★" % rank["name"], cx, ry + 26, 20, Color(1.0, 0.85, 0.35, pulse2))
 
 	# ── name entry / next steps ──
+	_buttons.clear()
 	if submitted:
 		var rank_text := ("Banked at #%d on the leaderboard!" % (earned_rank + 1)) if earned_rank >= 0 else "Score saved!"
 		_text(font, rank_text, cx, 580, 21, Color.LIGHT_GREEN)
-		_text(font, "[R] Play again      [SPACE] Back to menu", cx, 630, 18, Color(0.75, 0.7, 0.62))
+		if MultiplayerManager.is_in_multiplayer:
+			_button(font, cx, 632, 260, "Back to menu  [SPACE]", _return_to_menu)
+		else:
+			_button(font, cx - 140, 632, 260, "Play again  [R]", _play_again)
+			_button(font, cx + 140, 632, 260, "Back to menu  [SPACE]", _return_to_menu)
 	else:
 		_text(font, "Sign the scoreboard:", cx, 560, 18, Color.WHITE)
 		var caret := "_" if fmod(t, 1.0) < 0.55 else " "
 		_text(font, name_entry + caret, cx, 600, 28, Color.GOLD)
-		_text(font, "[ENTER] Submit    [ESC] Skip", cx, 640, 15, Color.GRAY)
+		_button(font, cx - 110, 644, 200, "Submit  [ENTER]", _submit_score)
+		_button(font, cx + 110, 644, 200, "Skip  [ESC]", _return_to_menu)
+
+func _button(font: Font, cx: float, cy: float, w: float, label: String, fn: Callable):
+	var r := Rect2(cx - w / 2, cy - 22, w, 44)
+	var on := _hover == _buttons.size()
+	GameHUD.panel_style(Color(0.48, 0.3, 0.1, 0.95) if on else Color(0.26, 0.17, 0.09, 0.95)).draw(get_canvas_item(), r)
+	_text(font, label, cx, cy + 6, 17, Color.GOLD if on else Color(0.95, 0.9, 0.8))
+	_buttons.append({"rect": r, "label": label, "fn": fn})
+
+# LAN duel headline: [text, colour, detail]. Live until the other run ends.
+func duel_verdict() -> Array:
+	var mine: int = GameManager.current_state.score
+	var theirs: int = MultiplayerManager.opponent_score
+	var detail := "LAN duel · you %d — opponent %d" % [mine, theirs]
+	if MultiplayerManager.opponent_left:
+		return ["YOU WIN!", Color.GOLD, detail + " (they left)"]
+	if not MultiplayerManager.opponent_done:
+		return ["DUEL", Color(0.95, 0.85, 0.6), detail + " · still cooking…"]
+	if mine == theirs:
+		return ["DEAD HEAT!", Color(0.95, 0.85, 0.6), detail]
+	return ["YOU WIN!", Color.GOLD, detail] if mine > theirs else ["YOU LOSE", Color.ORANGE_RED, detail]

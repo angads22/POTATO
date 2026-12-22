@@ -8,7 +8,7 @@ extends Node
 #
 # The kitchen runs on the (silent, headless) beat clock, sped up 3x so the
 # test plays through two whole stages in seconds. Passes with SMOKE OK once
-# the run has cleared stages 1 and 2 and hit FEVER (combo 20) with no lives
+# the run has cleared stages 1 and 2 and hit FEVER with no lives
 # lost to the auto-player; exits 1 otherwise (or after a 25 s budget).
 
 const TIME_SCALE = 3.0
@@ -42,9 +42,9 @@ func _process(_delta):
 	if s.lives < 99 or not s.is_running:
 		print("SMOKE FAIL (auto-player lost a life) — " + stats)
 		get_tree().quit(1)
-	elif s.stage >= 2 and saw_fever:
-		# combo 20 (FEVER) arrives early in stage 3, after two stage clears
-		if s.score > 0 and GameManager.cuts_judged() >= 20:
+	elif s.stage >= 3 and saw_fever:
+		# two stage clears (8 + 10 potatoes); the FEVER meter fills on the way
+		if s.score > 0 and GameManager.cuts_judged() >= 18:
 			print("SMOKE OK — " + stats)
 			get_tree().quit(0)
 		else:
