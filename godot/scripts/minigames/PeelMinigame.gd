@@ -27,6 +27,10 @@ func start_minigame(potato: Dictionary, origin_beat: float = -1.0e9):
 	# park the band on a beat or half-beat of the fill (2.25 .. 3.5 beats in)
 	band_centre = [0.5625, 0.625, 0.6875, 0.75, 0.8125, 0.875].pick_random()
 
+# start on (or before) beat 2 and lock on the first fill
+func quick_beats() -> float:
+	return 5.0
+
 func _process(_delta):
 	if not is_active or locked:
 		return
@@ -53,6 +57,7 @@ func _on_primary_input():
 	else:
 		locked = true
 		fill = (beats() - _start_beat) / FILL_BEATS
+		cut_result.offset_beats = (fill - band_centre) * FILL_BEATS
 		var q = judge(abs(fill - band_centre), band_half * 0.33, band_half * 0.66, band_half)
 		cut_result.quality = q
 		cut_result.score_multiplier = multiplier_for(q)
@@ -60,7 +65,7 @@ func _on_primary_input():
 		end_minigame()
 
 func _draw():
-	if not is_active:
+	if not shown():
 		return
 
 	# frame + background

@@ -104,7 +104,7 @@ to the minigame's `beat_origin` — never accumulated frame deltas.
 - **Championship** — 6-stage campaign with final boss; stage-clear bonuses
   and a life restored every other stage
 - **Endless** — Infinite waves with escalating wave bonuses and golden-potato
-  odds that climb the deeper you survive
+  odds that climb the deeper you survive, and a Colossal Spud every fifth wave
 - **Concert** (`scripts/concert/`) — a note-highway rhythm mode. `ConcertChart`
   turns a seed into a song (style, tempo, title) and a chart (intro on the
   drums, then the melody; chop / hold / rotten / golden notes; Easy / Normal /
@@ -365,6 +365,10 @@ migration run a fresh `user://` (for example `XDG_DATA_HOME=$(mktemp -d)`):
 godot --headless --path godot res://tests/SmokeTest.tscn --quit-after 4000
 # two stage clears + FEVER on the beat — prints "SMOKE OK — score=..."
 
+godot --headless --path godot res://tests/KitchenRulesTest.tscn --quit-after 20000
+# scoring, FEVER meter, beat lamps, Endless bosses, duel fairness and clean-up —
+# prints "KITCHEN RULES OK"
+
 godot --headless --path godot res://tests/BossSmokeTest.tscn --quit-after 2000
 # strikes the Colossal Spud on beats 1 and 3 until it falls — "BOSS SMOKE OK"
 
@@ -407,8 +411,9 @@ CI runs these on every PR touching `godot/` (see `.github/workflows/godot.yml`).
 - ✅ Game state management with signals (score, combo, FEVER, lives)
 - ✅ All five minigames playable with real cursors and visuals
   (slice, peel gauge, shrinking speed-cut, two-tap julienne, rotten dodge)
-- ✅ Procedurally drawn potatoes — idle bob, split-in-two and binned-drop
-  animations, golden glow, rotten stink lines (no image assets required)
+- ✅ Procedurally drawn potatoes — a silhouette, skin and flesh per variety
+  (the `look` block in `potatoes.json`), sliced into real slabs, peeled along
+  with the gauge, rolled off the board on a miss (no image assets required)
 - ✅ Visual feedback: quality popups, stage banners, screen shake, fever
   overlay, heart lives, combo counter that grows with the streak
 - ✅ Two polished game modes: Championship (6 stages, clear bonuses,

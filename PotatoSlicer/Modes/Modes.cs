@@ -53,6 +53,7 @@ namespace PotatoSlicer
 
         bool ChooseMode()
         {
+            dailyDate = DateTime.Now;
             for (;;)
             {
                 Console.Clear();
@@ -94,13 +95,18 @@ namespace PotatoSlicer
             lastPlace = 0; newAchv.Clear(); completed.Clear();
             taClock = null;
             // Daily uses a date-seeded RNG so every player gets the same run.
+            dailyDate = DateTime.Now;     // a run that crosses midnight stays on its own day
             rng = mode == GameMode.Daily ? new Random(DailySeed()) : new Random();
+            // power-ups belong to the run that bought them, like coins do
+            puSharp = puSlow = puLife = puShield = 0;
+            pendingSharp = pendingSlow = shieldActive = false;
         }
 
         // ── Daily seed helpers ────────────────────────────────────
-        static int    DailySeed()       { var d = DateTime.Now; return d.Year * 10000 + d.Month * 100 + d.Day; }
-        static string DailySeedString() => DateTime.Now.ToString("yyyy-MM-dd");
-        static string DailyModeName()   => "Daily " + DailySeedString();
+        DateTime dailyDate = DateTime.Now;
+        int    DailySeed()       { var d = dailyDate; return d.Year * 10000 + d.Month * 100 + d.Day; }
+        string DailySeedString() => dailyDate.ToString("yyyy-MM-dd");
+        string DailyModeName()   => "Daily " + DailySeedString();
 
         string ModeName() => mode switch
         {
@@ -187,7 +193,8 @@ namespace PotatoSlicer
                 DoCutSequence(pots[id], ++n);
             }
             taClock = null;
-            if (!quit) TimeUp();
+            if (dead) GameOver();          // out of lives, not out of time
+            else if (!quit) TimeUp();
         }
 
         void TimeAttackIntro()
@@ -236,8 +243,9 @@ namespace PotatoSlicer
         // ────────────────────────────────────────────────────────
         void FinishRun(bool victory = false)
         {
-            if (score > hiScore) { hiScore = score; newBest = true; }
-            save.RecordBest(ModeName(), score);
+            modeBest = save.BestFor(ModeName());          // the score to beat
+            newBest  = save.RecordBest(ModeName(), score);
+            hiScore  = Math.Max(hiScore, score);
             save.LifetimeCoins += coins;
             save.ChefXp        += score / 100;
             UnlockMetaKnives();

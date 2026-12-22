@@ -18,7 +18,9 @@ const BASE_BPM = 132.0
 const FALL_SEC = 0.3          # PotatoVisual's drop-in before it lands
 const MIN_GAP_BEATS = 0.75    # breathing room after a cut before the next landing
 const INTRO_BEATS = 4.0       # a bar of music before a stage's first potato
-const FEVER_BEATS = 16.0      # FEVER lasts four bars
+const FEVER_BEATS = 16.0      # FEVER lasts four bars...
+const FEVER_PERFECT_BEATS = 2.0   # ...and every PERFECT holds it open longer
+const BOSS_EVERY = 5          # Endless: a Colossal Spud after every fifth wave
 
 # one musical style per championship venue (Endless cycles through them)
 const STAGE_STYLES = ["lofi", "jazz", "funky", "disco", "gameshow", "epic"]
@@ -32,6 +34,7 @@ var knife: KnifeVisual
 var kitchen: KitchenBackground
 var hud: GameHUD
 var rng := RandomNumberGenerator.new()
+var stage_results: Array[String] = []   # quality per judged potato (HUD pips)
 var stage_misses: int = 0      # for the "Surgical" (clean-stage) achievement
 
 # beat scheduling: the next thing that happens, on which beat of the song
@@ -40,7 +43,7 @@ var pending_beat: float = 0.0
 var pause_overlay: PauseOverlay
 
 # feedback state
-var popups: Array = []           # {text, color, age}
+var popups: Array = []           # {text, note, color, age, slot}
 var banner_text: String = ""
 var banner_age: float = 99.0
 var shake: float = 0.0
@@ -54,6 +57,9 @@ func _ready():
 	kitchen = KitchenBackground.new()
 	kitchen.tier = _kitchen_tier()
 	kitchen.beat_sync = true
+	kitchen.rail_x = 1040.0     # clear of the score panel and the HUD centre
+	kitchen.rail_y = 104.0
+	kitchen.rail_w = 220.0
 	add_child(kitchen)
 
 	# Multiplayer: host chose a seed and pushed it to the client, so both
@@ -72,6 +78,8 @@ func _ready():
 	knife.position = POTATO_POS
 	knife.beat_sync = true
 	add_child(knife)
+
+	MultiplayerManager.peer_left.connect(_on_opponent_left)
 
 	# HUD on its own CanvasLayer: above everything, immune to screen shake
 	var hud_layer := CanvasLayer.new()
@@ -116,6 +124,8 @@ func _process(delta):
 		position = Vector2.ZERO
 
 	_run_schedule()
+	if current_minigame is PeelMinigame and current_minigame.started:
+		potato_visual.peel = clampf(current_minigame.fill / current_minigame.band_centre, 0.0, 1.0)
 
 	banner_age += delta
 	for p in popups:
@@ -195,7 +205,10 @@ func _load_stage_potatoes():
 	# Endless sweetens the pot: golden odds climb with every wave survived.
 	# The farm's Prize Strains raise the base odds in every mode (+0.004 per
 	# Strain tier, capped at +0.10: FarmEconomy.kitchen_golden_bonus).
-	var golden_chance: float = golden.get("chance", 0.07) + FarmEcon.kitchen_golden_bonus(SaveDataManager.farm)
+	# Not in a duel: both sides must roll the same potatoes from the shared seed.
+	var golden_chance: float = golden.get("chance", 0.07)
+	if not MultiplayerManager.is_in_multiplayer:
+		golden_chance += FarmEcon.kitchen_golden_bonus(SaveDataManager.farm)
 	if GameManager.current_state.mode == "endless":
 		golden_chance += 0.01 * GameManager.current_state.stage
 	golden_chance = minf(0.35, golden_chance)
@@ -209,6 +222,7 @@ func _load_stage_potatoes():
 			stage_potatoes.append(pool[rng.randi() % pool.size()].duplicate())
 	current_potato_index = 0
 	stage_misses = 0
+	stage_results.clear()
 
 func _spawn_next_potato(land_beat: float = -1.0e9):
 	if not GameManager.current_state.is_running:
@@ -219,6 +233,7 @@ func _spawn_next_potato(land_beat: float = -1.0e9):
 
 	var potato = stage_potatoes[current_potato_index]
 	current_potato_index += 1
+	potato_visual.visible = true
 	potato_visual.setup(potato)
 	AudioManager.play_sfx("potato_drop", -4.0)
 	if potato.get("rare", false):
@@ -248,6 +263,8 @@ func _create_minigame(potato: Dictionary, land_beat: float = -1.0e9):
 func _on_minigame_completed(result: Dictionary):
 	var quality: String = result["quality"]
 	var potato = stage_potatoes[current_potato_index - 1]
+	var note := timing_note(quality, result.get("offset_beats", NAN), result.get("quick", false))
+	stage_results.append(quality)
 
 	var fx_on: bool = SaveDataManager.settings.get("particle_effects", true)
 
@@ -259,36 +276,40 @@ func _on_minigame_completed(result: Dictionary):
 			_popup("BINNED!", Color.LIGHT_GREEN)
 			AudioManager.play_sfx("bin")
 		else:
-			knife.chop()
-			potato_visual.split()
+			if quality == "FAIL":   # you cut it (letting it sit is a MISS)
+				knife.chop()
+				potato_visual.split()
 			if fx_on:
 				Fx.splat(self, POTATO_POS)
 			GameManager.lose_life()
 			GameManager.reset_combo()
 			GameManager.record_cut("FAIL")
 			stage_misses += 1
-			_popup("ROTTEN!  -1 LIFE", Color.ORANGE_RED)
+			_popup("ROTTEN!  -1 LIFE", Color.ORANGE_RED,
+					"never cut the green ones" if quality == "FAIL" else "too slow — press X to bin it")
 			add_shake(14.0)
 			AudioManager.play_sfx("splat")
 			AudioManager.play_sfx("cut_miss", -6.0)
 	elif quality == "MISS" or quality == "FAIL":
+		potato_visual.roll_off()
 		GameManager.lose_life()
 		GameManager.reset_combo()
 		GameManager.record_cut(quality)
 		stage_misses += 1
-		_popup("MISS", Color.ORANGE_RED)
+		_popup("MISS  -1 LIFE", Color.ORANGE_RED, note)
 		add_shake(10.0)
 		AudioManager.play_sfx("cut_miss")
 	else:
 		knife.chop()
-		potato_visual.split()
+		potato_visual.split({"julienne": 4, "speed_cut": 3}.get(potato.get("mechanic", ""), 2))
 		if fx_on:
-			Fx.burst(self, POTATO_POS, potato_visual.body_color)
+			Fx.burst(self, POTATO_POS, potato_visual.body_color, 10)
+			Fx.burst(self, POTATO_POS, potato_visual.flesh_color, 24 if quality == "PERFECT" else 12, 300.0)
 		var base = int(potato.get("base_points", 100) * result["multiplier"])
-		var points = GameManager.add_score(base, quality)
+		var points = GameManager.add_score(base, quality, result.get("quick", false))
 		GameManager.add_combo()
 		GameManager.record_cut(quality)
-		_popup("%s  +%d" % [quality, points], _quality_color(quality))
+		_popup("%s  +%d" % [quality, points], _quality_color(quality), note)
 		if quality == "PERFECT" and fx_on:
 			Fx.ring(self, POTATO_POS)
 		AudioManager.play_sfx_varied("cut_great" if quality == "PERFECT" else "cut_good", 0.04)
@@ -310,19 +331,8 @@ func _on_minigame_completed(result: Dictionary):
 			AudioManager.play_sfx("coin_collect")
 			_award("golden_touch")
 
-	if GameManager.current_state.combo >= 20 and not GameManager.current_state.fever_active:
-		GameManager.activate_fever(FEVER_BEATS * AudioManager.beat_sec())
-		AudioManager.set_layer("fever", true, 0.25)
-		_popup("FEVER!", Color.MAGENTA)
-		AudioManager.play_sfx("fever_start")
-		_award("feeling_heat")
-
-	# Keep opponent in sync (no-op outside of multiplayer sessions)
-	if MultiplayerManager.is_in_multiplayer:
-		MultiplayerManager.broadcast_score(
-			GameManager.current_state.score,
-			GameManager.current_state.lives
-		)
+	feed_fever(quality)
+	sync_opponent()
 
 	if not GameManager.current_state.is_running:
 		return
@@ -330,6 +340,30 @@ func _on_minigame_completed(result: Dictionary):
 		_schedule("stage_clear", 1.5)
 	else:
 		_schedule("spawn")
+
+# One judged cut's worth of FEVER: fills the meter, starts FEVER when it is
+# full, and lets a PERFECT hold a running one open.
+func feed_fever(quality: String):
+	if not GameManager.current_state.is_running:
+		return
+	if GameManager.current_state.fever_active:
+		if quality == "PERFECT":
+			GameManager.extend_fever(FEVER_PERFECT_BEATS * AudioManager.beat_sec())
+	elif GameManager.charge_fever(quality):
+		GameManager.activate_fever(FEVER_BEATS * AudioManager.beat_sec())
+		AudioManager.set_layer("fever", true, 0.25)
+		_popup("FEVER!  x2", Color(1.0, 0.45, 0.95), "PERFECT cuts keep it going")
+		AudioManager.play_sfx("fever_start")
+		_award("feeling_heat")
+
+# Keep the duel opponent's panel current (no-op outside a session).
+func sync_opponent():
+	if MultiplayerManager.is_in_multiplayer:
+		MultiplayerManager.broadcast_score(GameManager.current_state.score, GameManager.current_state.lives)
+
+func _on_opponent_left():
+	if GameManager.current_state.is_running:
+		hud.toast("Your opponent left — finish the run!")
 
 func _on_fever_end():
 	AudioManager.set_layer("fever", false, 1.0)
@@ -362,6 +396,9 @@ func _complete_stage():
 				_show_banner("%s" % _stage_name(s.stage))
 				_next_stage()
 		"endless":
+			if s.stage % BOSS_EVERY == 0:
+				_spawn_boss()
+				return
 			# Wave bonus grows the deeper you go — survival pays
 			var bonus = s.stage * 50
 			s.score += bonus
@@ -381,7 +418,13 @@ func _next_stage():
 	_load_stage_potatoes()
 	_schedule("spawn", INTRO_BEATS)
 
-func _on_game_ended(_final_score: int, victory: bool):
+func _on_game_ended(final_score: int, victory: bool):
+	# "End run" can land mid-cut: a late press must not score after the payout
+	if current_minigame and is_instance_valid(current_minigame):
+		current_minigame.is_active = false
+		current_minigame.ended = true
+	if MultiplayerManager.is_in_multiplayer:
+		MultiplayerManager.broadcast_final(final_score)
 	GameManager.current_state.last_victory = victory
 	pending_action = ""
 	_show_banner("VICTORY!" if victory else "GAME OVER")
@@ -461,8 +504,25 @@ func _on_pause_choice(id: String):
 #  Feedback helpers
 # ────────────────────────────────────────────────────────
 
-func _popup(text: String, color: Color):
-	popups.append({"text": text, "color": color, "age": 0.0})
+# `note` is a small second line (early / late, quick-cut bonus). Popups that
+# arrive together stack instead of printing on top of each other.
+func _popup(text: String, color: Color, note: String = ""):
+	var slot := 0
+	for p in popups:
+		if p.age < 0.4:
+			slot += 1
+	popups.append({"text": text, "note": note, "color": color, "age": 0.0, "slot": slot})
+
+# "38 ms early", "quick +25%": what to do differently on the next one.
+func timing_note(quality: String, off_beats: float, quick: bool) -> String:
+	if is_nan(off_beats):
+		return "too slow" if quality == "MISS" else ""
+	var parts := PackedStringArray()
+	if quality != "PERFECT":
+		parts.append("%d ms %s" % [roundi(absf(off_beats) * AudioManager.beat_sec() * 1000.0), "late" if off_beats > 0.0 else "early"])
+	if quick and quality in GameManager.FEVER_GAIN:
+		parts.append("quick +25%")
+	return "  ·  ".join(parts)
 
 func _show_banner(text: String):
 	banner_text = text
@@ -521,13 +581,16 @@ func _spawn_boss():
 	pending_action = ""
 	potato_visual.visible = false
 	kitchen.tier = 6
-	_show_banner("FINAL BOSS — COLOSSAL SPUD")
+	var endless: bool = GameManager.current_state.mode == "endless"
+	_show_banner("A COLOSSAL SPUD APPEARS" if endless else "FINAL BOSS — COLOSSAL SPUD")
 	AudioManager.play_song(boss_song(), 0.3)
 	if GameManager.current_state.fever_active:
 		AudioManager.set_layer("fever", true, 0.1)
 	AudioManager.play_sfx("boss_roar")
 	var boss := BossMinigame.new()
 	boss.ctrl = self
+	if endless:   # two more hits' worth of health every time it comes back
+		boss.max_hp = BossMinigame.MAX_HP + 4 * (GameManager.current_state.stage / BOSS_EVERY - 1)
 	current_minigame = boss
 	add_child(boss)
 	boss.minigame_completed.connect(_on_boss_completed)
@@ -537,4 +600,22 @@ func _on_boss_completed(_result: Dictionary):
 	if not GameManager.current_state.is_running:
 		return
 	_award("boss_slayer")
-	GameManager.end_game(true)
+	if GameManager.current_state.mode != "endless":
+		GameManager.end_game(true)
+		return
+	# Endless goes on: a big bonus and the only way to win back a life
+	var s = GameManager.current_state
+	var bonus = s.stage * 200
+	s.score += bonus
+	GameManager.score_changed.emit(s.score)
+	var text: String = "BOSS DOWN  +%d" % bonus
+	if s.lives < 3:
+		s.lives += 1
+		GameManager.lives_changed.emit(s.lives)
+		text += "  +1 LIFE"
+	_popup(text, Color.GOLD)
+	GameManager.progress_stage()
+	kitchen.tier = _kitchen_tier()
+	AudioManager.play_sfx("level_complete")
+	_show_banner("WAVE %d" % s.stage)
+	_next_stage()

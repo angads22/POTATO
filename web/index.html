@@ -173,7 +173,7 @@ function getSong(spec) {
         bufs[name] = b;
       }
       return { bufs, loopSec: r.loopSec, song, spec };
-    }));
+    }).catch((e) => { songCache.delete(spec.seed); throw e; }));   // a retry composes afresh
     // keep memory bounded: forget the oldest renders
     while (songCache.size > 6) songCache.delete(songCache.keys().next().value);
   }
@@ -264,6 +264,7 @@ const bestKey = (spec, d) => spec.seed + ":" + d;
 // ── state ──
 let state = "title";
 let hits = [];                 // clickable regions this frame: {x,y,w,h,fn}
+let notice = "", noticeAt = -1e9;
 let previewSeed = -1, previewTimer = 0, previewLoading = false;
 // play state
 let P = null;
@@ -283,13 +284,20 @@ async function startSong(spec, diff) {
   if (state === "loading") return;   // already composing this one
   state = "loading";
   sfx("menu_select");
-  const entry = await getSong(spec);
+  let entry;
+  try { entry = await getSong(spec); }
+  catch (e) {
+    console.warn("SLICE IT!: could not compose " + spec.seed, e);
+    state = "select"; notice = "Couldn't compose that one, try again"; noticeAt = performance.now();
+    return;
+  }
   P = newPlay(spec, diff, entry);
   const leadIn = C.COUNT_IN * 60 / spec.bpm + 0.15;
   startMusic(entry, leadIn, C.LOOPS, { drums: 1, harmony: 1, lead: 0, fever: 0 });
   state = "play";
   previewSeed = spec.seed;
   announce(`Now playing ${spec.title}, ${diff}. Four beats count-in.`);
+  if (document.hidden) pause();      // switched tabs while it was composing
 }
 
 function announce(t) { live.textContent = t; }
@@ -354,7 +362,7 @@ function setFever(on) {
   setLayer("fever", on ? 1 : 0, on ? 0.08 : 0.25);
   if (on) { sfx("fever"); banner("FEVER!  x2"); }
 }
-function chop(perfTs) {
+function chop(perfTs, src) {
   if (state !== "play") return;
   P.knifeT = performance.now();
   const beat = musicBeat(perfTs);
@@ -363,10 +371,12 @@ function chop(perfTs) {
   if (!n) { sfx("cut_good", -12, vary(0.08)); return; }
   if (n.kind === "rotten") { judge(n, "MISS", "CHOPPED THE ROT!", beat); sfx("splat"); burst(n, 16, "#7ea04a"); return; }
   judge(n, quality(n, beat), "", beat);
-  if (n.kind === "hold") { P.holding = n; n.holding = true; }
+  if (n.kind === "hold") { P.holding = n; P.holdSrc = src; n.holding = true; }
 }
-function release(perfTs) {
-  if (state !== "play" || !P.holding) return;
+// `src` is the key or pointer that came up: only the one that started the hold
+// ends it, so alternating F/J (or two thumbs) doesn't drop ribbons.
+function release(perfTs, src) {
+  if (state !== "play" || !P.holding || (src !== undefined && src !== P.holdSrc)) return;
   const n = P.holding; P.holding = null; n.holding = false;
   const beat = musicBeat(perfTs);
   if (beat >= n.beat + n.len - winBeats(WIN.good)) holdDone(n);
@@ -487,17 +497,17 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) { if (CHOP_KEYS.has(e.code)) e.preventDefault(); return; }
   if (state === "title") { e.preventDefault(); boot(); return; }
   if (state === "play") {
-    if (CHOP_KEYS.has(e.code)) { e.preventDefault(); chop(e.timeStamp); }
+    if (CHOP_KEYS.has(e.code)) { e.preventDefault(); chop(e.timeStamp, e.code); }
     else if (BIN_KEYS.has(e.code)) { e.preventDefault(); bin(e.timeStamp); }
     else if (e.code === "Escape" || e.code === "KeyP") pause();
     return;
   }
-  if (state === "paused") { if (e.code === "Escape" || e.code === "Space" || e.code === "KeyP") { e.preventDefault(); resume(); } return; }
+  if (state === "paused") { if (resumeAt) return; if (e.code === "Escape" || e.code === "Space" || e.code === "KeyP") { e.preventDefault(); resume(); } return; }
   if (state === "select") {
     if (e.code === "ArrowUp" || e.code === "KeyW") { selectSong(sel - 1); e.preventDefault(); }
     else if (e.code === "ArrowDown" || e.code === "KeyS") { selectSong(sel + 1); e.preventDefault(); }
     else if (e.code === "ArrowLeft" || e.code === "KeyA") { diffI = (diffI + 2) % 3; sfx("menu_move"); }
-    else if (e.code === "ArrowRight") { diffI = (diffI + 1) % 3; sfx("menu_move"); }
+    else if (e.code === "ArrowRight" || e.code === "KeyD") { diffI = (diffI + 1) % 3; sfx("menu_move"); }
     else if (e.code === "KeyR") reroll();
     else if (e.code === "Enter" || e.code === "Space") { e.preventDefault(); startSong(songs[sel].spec, C.DIFFICULTIES[diffI]); }
     return;
@@ -507,7 +517,7 @@ window.addEventListener("keydown", (e) => {
     else if (e.code === "Escape" || e.code === "Backspace") toSelect();
   }
 });
-window.addEventListener("keyup", (e) => { if (state === "play" && CHOP_KEYS.has(e.code)) release(e.timeStamp); });
+window.addEventListener("keyup", (e) => { if (state === "play" && CHOP_KEYS.has(e.code)) release(e.timeStamp, e.code); });
 
 const pointerAction = new Map();   // pointerId -> "chop" | "bin"
 function toLogical(e) {
@@ -526,7 +536,7 @@ cv.addEventListener("pointerdown", (e) => {
     else if (portrait ? p.y > 1040 && p.x > 470 : p.x > W * 0.68) act = "bin";
     if (hitTest(p)) return;          // the pause button
     pointerAction.set(e.pointerId, act);
-    if (act === "bin") bin(e.timeStamp); else chop(e.timeStamp);
+    if (act === "bin") bin(e.timeStamp); else chop(e.timeStamp, e.pointerId);
     return;
   }
   hitTest(p);
@@ -534,7 +544,7 @@ cv.addEventListener("pointerdown", (e) => {
 const endPointer = (e) => {
   const act = pointerAction.get(e.pointerId);
   pointerAction.delete(e.pointerId);
-  if (act === "chop") release(e.timeStamp);
+  if (act === "chop") release(e.timeStamp, e.pointerId);
 };
 cv.addEventListener("pointerup", endPointer);
 cv.addEventListener("pointercancel", endPointer);
@@ -545,7 +555,7 @@ function hitTest(p) {
   }
   return false;
 }
-document.addEventListener("visibilitychange", () => { if (document.hidden && state === "play") pause(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) return; if (state === "play") pause(); else resumeAt = 0; });
 
 function boot() {
   initAudio();
@@ -573,10 +583,18 @@ function toSelect() {
 function pause() {
   if (state !== "play") return;
   if (P.holding) release();
-  state = "paused";
+  state = "paused"; resumeAt = 0;
   ctx.suspend();
 }
+// Resuming mid-song counts 3-2-1 at the song's tempo first, so the next note
+// isn't on top of you before your hands are back.
+let resumeAt = 0;
 function resume() {
+  if (resumeAt) return;
+  resumeAt = performance.now() + 3 * beatSec() * 1000;
+}
+function unpause() {
+  resumeAt = 0;
   state = "play";
   ctx.resume();
 }
@@ -915,7 +933,7 @@ function drawSelect() {
     button(x0 + 256, ly, 44, 40, "+", offUp, false, 24);
     button(W - x0 - 300, ly, 300, 40, `Music ${settings.music > 0 ? "ON" : "OFF"}`, musicToggle, false, 17);
   }
-  const hint = previewLoading ? "♪ composing the preview…" :
+  const hint = performance.now() - noticeAt < 4000 ? notice : previewLoading ? "♪ composing the preview…" :
     portrait ? "Tap a song to preview · tap again to play" : "↑↓ song · ←→ difficulty · ENTER play · offset fixes laggy headphones";
   text(hint, W / 2, H - (portrait ? 30 : 22), 15, COL.dim, { weight: 800 });
 }
@@ -969,6 +987,13 @@ function drawResults() {
 
 function drawPaused() {
   drawPlay();
+  if (resumeAt) {
+    hits = [];
+    const left = resumeAt - performance.now();
+    if (left <= 0) { unpause(); return; }
+    text(String(Math.min(3, Math.ceil(left / (beatSec() * 1000)))), W / 2, portrait ? 520 : 300, 110, COL.gold, { font: FONT_D, shadow: true });
+    return;
+  }
   g.fillStyle = "rgba(8,4,2,0.66)"; g.fillRect(0, 0, W, H);
   text("PAUSED", W / 2, H / 2 - 60, 64, COL.gold, { font: FONT_D, shadow: true });
   button(W / 2 - 160, H / 2 - 20, 320, 62, "RESUME", resume, true, 26);
@@ -990,7 +1015,7 @@ function frame() {
       getSong(spec).then((entry) => {
         previewLoading = false;
         if (state === "select" && songs[sel].spec.seed === spec.seed) startMusic(entry, 0.05, 0, { drums: 1, harmony: 1, lead: 1, fever: 0 });
-      });
+      }).catch(() => { previewLoading = false; });
     }
     drawSelect();
     if (state === "loading") { g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(0, 0, W, H); text("composing…", W / 2, H / 2, 40, COL.gold, { font: FONT_D }); }
@@ -1005,7 +1030,7 @@ function frame() {
 
 // read-only probe for automated tests
 window.__slice = () => ({ state, beat: music ? musicBeat() : null, score: P && P.score, perfect: P && P.perfect,
-  miss: P && P.miss, notes: P && P.notes.length, cleared: P && P.cleared, portrait });
+  miss: P && P.miss, notes: P && P.notes.length, cleared: P && P.cleared, holding: !!(P && P.holding), portrait });
 
 function start() {
   resize();

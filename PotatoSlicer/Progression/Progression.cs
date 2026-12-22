@@ -211,6 +211,8 @@ namespace PotatoSlicer
 
                 int dmg = q == CutQuality.Perfect ? 3 : q == CutQuality.Great ? 2 : q == CutQuality.Good ? 1 : 0;
                 int pts = CalcPts(q, 200, combo, fever);
+                int comboBefore = combo, streakBefore = fvStr;
+                bool feverBefore = fever;
                 UpdStats(q);
                 score += pts; cTotal++; rxnSum += rxn;
                 hp = Math.Max(0, hp - dmg);
@@ -221,10 +223,17 @@ namespace PotatoSlicer
 
                 if (q == CutQuality.Miss)
                 {
-                    if (shieldActive) { shieldActive = false; Ink(ConsoleColor.Cyan); Ctr("COMBO SHIELD! Miss forgiven."); Console.ResetColor(); }
+                    if (shieldActive)
+                    {
+                        shieldActive = false;         // same mercy as a normal cut
+                        combo = comboBefore; fvStr = streakBefore; fever = feverBefore;
+                        if (cMs > 0) cMs--;
+                        Ink(ConsoleColor.Cyan); Ctr("COMBO SHIELD! Miss forgiven."); Console.ResetColor();
+                    }
                     else
                     {
                         lives--;
+                        stageClean = false;
                         Ink(ConsoleColor.Red);
                         Ctr(lives > 0 ? "-1 life!  (" + new string('♥', lives) + " left)" : "OUT OF LIVES!");
                         Console.ResetColor();

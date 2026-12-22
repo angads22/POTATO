@@ -1,92 +1,103 @@
 extends Node
 
-# Captures /tmp/shot_menu.png, /tmp/shot_gameplay.png, /tmp/shot_farm.png,
-# /tmp/shot_farm_night.png, the style variants and /tmp/shot_town.png for
-# visual review. Scenes are instantiated as children so this node survives
-# the swap.
-# Run under a virtual display:
-#   xvfb-run godot --rendering-driver opengl3 --path . res://tests/Screenshot.tscn
+# Captures the game's screens as PNGs for visual review: the menu, every
+# kitchen mechanic, a cut mid-split, a miss, the boss, results, farm and town.
+# Not a test (it checks nothing), but run it after touching any drawing code:
+#
+#   SHOT_DIR=/tmp/shots XDG_DATA_HOME=$(mktemp -d) xvfb-run -a -s "-screen 0 1280x720x24" \
+#     godot --rendering-driver opengl3 --audio-driver Dummy --path . res://tests/Screenshot.tscn
 
-var frames := 0
-var phase := "menu"
-var current
+const KITCHEN = [["russet", 1], ["yukon_gold", 1], ["red", 2], ["purple", 2], ["fingerling", 3],
+		["king_edward", 4], ["rotten", 5], ["golden", 6]]
+
+var out := "/tmp"
 
 func _ready():
-	current = load("res://scenes/MainMenu.tscn").instantiate()
-	add_child(current)
+	if OS.has_environment("SHOT_DIR"):
+		out = OS.get_environment("SHOT_DIR")
+	DirAccess.make_dir_recursive_absolute(out)
+	SaveDataManager.settings["seen_kitchen_tutorial"] = true
+	SaveDataManager.settings["sound_prompted"] = true
+	SaveDataManager.settings["screen_shake"] = false
+	await _scene("res://scenes/MainMenu.tscn", "menu", 0.8)
+	for k in KITCHEN:
+		await _kitchen(k[0], k[1])
+	await _boss()
+	GameManager.start_game("championship")
+	GameManager.current_state.score = 14280
+	GameManager.current_state.perfect = 9
+	GameManager.current_state.great = 5
+	GameManager.end_game(true)
+	GameManager.current_state.last_victory = true
+	await _scene("res://scenes/GameOver.tscn", "results", 2.2)
+	await _scene("res://scenes/Farm/FarmScene.tscn", "farm", 1.0)
+	await _scene("res://scenes/Town/TownScene.tscn", "town", 1.0)
+	get_tree().quit()
 
-func _process(_delta):
-	frames += 1
-	if phase == "menu" and frames == 40:
-		_snap("/tmp/shot_menu.png")
-		phase = "game"
-		current.queue_free()
-		GameManager.start_game("championship")
-		GameManager.current_state.lives = 2
-		GameManager.current_state.score = 4280
-		GameManager.current_state.combo = 7
-		current = load("res://scenes/Gameplay/GameplayScene.tscn").instantiate()
-		add_child.call_deferred(current)
-	elif phase == "game" and frames == 130:
-		_snap("/tmp/shot_gameplay.png")
-		phase = "farm"
-		current.queue_free()
-		GameManager.current_state.is_running = false
-		SaveDataManager.farm["wallet"] = 264
-		SaveDataManager.farm["water"] = 3
-		SaveDataManager.farm["seeds"] = {"russet": 2, "purple": 1}
-		SaveDataManager.farm["spuds"] = {"russet": 5, "golden": 1}
-		SaveDataManager.farm["tiles"] = {}
-		SaveDataManager.farm["plow_uses"] = 7
-		SaveDataManager.farm["sprinkler_stock"] = 1
-		current = load("res://scenes/Farm/FarmScene.tscn").instantiate()
-		add_child.call_deferred(current)
-	elif phase == "farm" and frames == 150:
-		# stage a lived-in farm: crops at several growth stages + a sprinkler,
-		# plowed straight onto the open grid near the player
-		current.day_t = 0.22
-		current.player.position = Vector2(900, 830)
-		for k in ["6:6", "7:6", "6:7", "7:7"]:
-			current.plow_cell(current.key_to_cell(k))
-		current.tile_map["6:6"].plant("russet")
-		current.tile_map["6:6"].planted_at -= 12.0
-		current.tile_map["7:6"].plant("golden")
-		current.tile_map["7:6"].planted_at -= 9999.0
-		current.tile_map["6:7"].plant("purple")
-		current.tile_map["6:7"].planted_at -= 40.0
-		current.tile_map["7:7"].plant("yukon_gold")
-		current.tile_map["7:7"].watered = true
-		current.tile_map["7:7"].planted_at -= 10.0
-		current.place_sprinkler_cell(Vector2i(8, 7))
-	elif phase == "farm" and frames == 250:
-		_snap("/tmp/shot_farm.png")
-		phase = "night"
-		current.day_t = 0.72
-		# frame the farmhouse + well so the lit windows show
-		current.player.position = Vector2(900, 480)
-	elif phase == "night" and frames == 280:
-		_snap("/tmp/shot_farm_night.png")
-		phase = "pixel"
-		StyleManager.apply("pixel")
-	elif phase == "pixel" and frames == 300:
-		_snap("/tmp/shot_farm_pixel.png")
-		phase = "hyperreal"
-		StyleManager.apply("hyperreal")
-	elif phase == "hyperreal" and frames == 320:
-		_snap("/tmp/shot_farm_hyperreal.png")
-		phase = "town"
-		StyleManager.apply("classic")
-		current.queue_free()
-		current = load("res://scenes/Town/TownScene.tscn").instantiate()
-		add_child.call_deferred(current)
-	elif phase == "town" and frames == 360:
-		current.day_t = 0.3
-		current.player.position = Vector2(820, 660)
-	elif phase == "town" and frames == 420:
-		_snap("/tmp/shot_town.png")
-		get_tree().quit(0)
+func _open(stage: int) -> Node:
+	GameManager.start_game("championship")
+	var s = GameManager.current_state
+	s.stage = stage
+	s.lives = 2
+	s.score = 4280
+	s.combo = 7
+	s.fever_charge = 26
+	var g = load("res://scenes/Gameplay/GameplayScene.tscn").instantiate()
+	add_child(g)
+	return g
 
-func _snap(path: String):
-	var img = get_viewport().get_texture().get_image()
-	img.save_png(path)
-	print("saved " + path)
+func _close(g: Node):
+	GameManager.current_state.is_running = false
+	g.queue_free()
+	await get_tree().process_frame
+
+func _beat(g: Node, b: float):
+	while g.current_minigame == null or g.current_minigame.beats() < b:
+		await get_tree().process_frame
+
+func _kitchen(id: String, stage: int):
+	var g := _open(stage)
+	g.stage_potatoes[0] = GameData.potato_by_id(id).duplicate()
+	await _beat(g, 1.6)
+	if id == "purple":
+		g.current_minigame._on_primary_input()
+		await _beat(g, 3.4)
+	await _snap("kitchen_" + id)
+	if id in ["russet", "king_edward"]:   # a cut, mid-split
+		await _beat(g, 2.0)
+		g.current_minigame._on_primary_input()
+		if id == "king_edward":
+			await _beat(g, 4.0)
+			g.current_minigame._on_primary_input()
+		await get_tree().create_timer(0.22).timeout
+		await _snap("cut_" + id)
+	elif id == "red":                     # a wild swing
+		await _beat(g, 3.0)
+		g.current_minigame._on_primary_input()
+		await get_tree().create_timer(0.4).timeout
+		await _snap("miss")
+	await _close(g)
+
+func _boss():
+	var g := _open(6)
+	g._spawn_boss()
+	GameManager.activate_fever(6.0)
+	await _beat(g, 0.0)
+	g.current_minigame._on_primary_input()
+	g.current_minigame.boss_hp = 2
+	await _beat(g, 1.4)
+	await _snap("boss")
+	await _close(g)
+
+func _scene(path: String, shot: String, wait: float):
+	var c = load(path).instantiate()
+	add_child(c)
+	await get_tree().create_timer(wait).timeout
+	await _snap(shot)
+	c.queue_free()
+	await get_tree().process_frame
+
+func _snap(shot: String):
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out.path_join(shot + ".png"))
+	print("saved ", shot)

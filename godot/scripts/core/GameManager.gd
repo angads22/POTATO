@@ -20,9 +20,10 @@ class GameState:
 	var combo: int = 0
 	var fever_active: bool = false
 	var fever_multiplier: float = 1.0
+	var fever_charge: int = 0    # kitchen FEVER meter, 0..FEVER_FULL
+	var fever_left: float = 0.0  # seconds of kitchen FEVER remaining
 	var coins_earned: int = 0
 	var is_running: bool = false
-	var is_paused: bool = false
 	var last_victory: bool = false
 	var last_payout: int = 0  # coins banked to the farm wallet by the last run
 	var last_picnic: int = 0  # Farm Picnic coins the last run added on top (design §8)
@@ -40,6 +41,12 @@ class GameState:
 	var difficulty: String = "" # Concert mode: easy / normal / hard
 	var concert_spec: Dictionary = {}  # Concert mode: the song played (for "play again")
 
+# The kitchen's FEVER meter: clean cuts fill it (ten PERFECTs, or twenty GOODs),
+# a miss spills half. It only refills once the current FEVER is over.
+const FEVER_FULL = 40
+const FEVER_GAIN = {"PERFECT": 4, "GREAT": 3, "GOOD": 2}
+const QUICK_BONUS = 1.25
+
 var current_state: GameState = GameState.new()
 var game_modes = {}  # Will be populated with mode configurations
 # Seconds of actual play in the current run (paused time doesn't count). The
@@ -54,8 +61,9 @@ func _ready():
 	apply_fullscreen()
 
 func _process(delta: float):
-	if current_state.is_running and not current_state.is_paused and not get_tree().paused:
+	if current_state.is_running and not get_tree().paused:
 		run_play_seconds += delta
+		_tick_fever(delta)
 
 # F11 toggles fullscreen anywhere in the game.
 func _unhandled_input(event: InputEvent):
@@ -94,8 +102,7 @@ func _init_game_modes():
 		"endless": {
 			"name": "Endless",
 			"stages": -1,  # infinite
-			"boss_every": 5,
-			"description": "Infinite waves with rising stakes and golden odds"
+			"description": "Infinite waves, rising golden odds, a boss every fifth wave"
 		},
 		"concert": {
 			"name": "Concert",
@@ -113,6 +120,8 @@ func start_game(mode: String):
 	current_state.coins_earned = 0
 	current_state.fever_active = false
 	current_state.fever_multiplier = 1.0
+	current_state.fever_charge = 0
+	current_state.fever_left = 0.0
 	current_state.last_payout = 0
 	current_state.last_picnic = 0
 	current_state.picnic_min = 0.0
@@ -136,6 +145,8 @@ func end_game(victory: bool):
 	if not current_state.is_running:
 		return  # already ended (e.g. a death landing on the same frame as the last cut)
 	current_state.is_running = false
+	current_state.fever_active = false
+	current_state.fever_left = 0.0
 	# personal best per mode, kept even if the player skips the leaderboard
 	var bests: Dictionary = SaveDataManager.settings.get("best_scores", {})
 	if current_state.score > int(bests.get(current_state.mode, 0)):
@@ -165,7 +176,9 @@ func end_game(victory: bool):
 	OnlineLeaderboard.submit_score(player_name, current_state.score, current_state.mode, knife_id)
 	game_ended.emit(current_state.score, victory)
 
-func add_score(amount: int, cut_quality: String = "NORMAL"):
+# `quick`: the cut was made on the first chance the music offered (see
+# MinigameBase.check_quick_cut) and earns +25%.
+func add_score(amount: int, cut_quality: String = "NORMAL", quick: bool = false) -> int:
 	var multiplier = 1.0
 
 	# Combo multiplier
@@ -178,9 +191,8 @@ func add_score(amount: int, cut_quality: String = "NORMAL"):
 	# Equipped knife damage (bought with farm coins at the knife stand)
 	multiplier *= SaveDataManager.equipped_knife().get("damage", 1.0)
 
-	# Quick-cut bonus (25% for GOOD+ cuts under 1.5s)
-	if cut_quality in ["GOOD", "GREAT", "PERFECT"]:
-		multiplier *= 1.25
+	if quick and cut_quality in FEVER_GAIN:
+		multiplier *= QUICK_BONUS
 
 	var final_score = int(amount * multiplier)
 	current_state.score += final_score
@@ -249,30 +261,41 @@ func lose_life():
 		if current_state.lives == 0:
 			end_game(false)
 
+# Feed one judged cut to the FEVER meter. Returns true when it just filled up
+# (the caller starts FEVER, since only it knows the tempo).
+func charge_fever(quality: String) -> bool:
+	var s := current_state
+	if s.fever_active or not s.is_running:
+		return false
+	if quality in FEVER_GAIN:
+		s.fever_charge = mini(FEVER_FULL, s.fever_charge + FEVER_GAIN[quality])
+	else:
+		s.fever_charge /= 2
+	return s.fever_charge >= FEVER_FULL
+
+# FEVER counts down in _process rather than on a SceneTreeTimer, so it freezes
+# with the pause menu and can never leak out of one run into the next.
 func activate_fever(duration: float = 8.0, multiplier: float = 2.0):
 	current_state.fever_active = true
 	current_state.fever_multiplier = multiplier
+	current_state.fever_left = duration
+	current_state.fever_charge = 0
 	fever_activated.emit()
 
-	# process_always=false: FEVER doesn't drain while the game is paused
-	await get_tree().create_timer(duration, false).timeout
-	current_state.fever_active = false
-	fever_deactivated.emit()
+func extend_fever(seconds: float):
+	if current_state.fever_active:
+		current_state.fever_left += seconds
+
+func _tick_fever(delta: float):
+	# (Concert mode runs its own FEVER and leaves fever_left at 0)
+	if not current_state.fever_active or current_state.fever_left <= 0.0:
+		return
+	current_state.fever_left -= delta
+	if current_state.fever_left <= 0.0:
+		current_state.fever_left = 0.0
+		current_state.fever_active = false
+		fever_deactivated.emit()
 
 func progress_stage():
 	current_state.stage += 1
 	stage_changed.emit(current_state.stage)
-
-# Difficulty ramp: minigame cursors sweep faster the deeper you climb. Stage 1
-# is exactly 1.0 so the early stages (all the smoke test reaches) are unchanged;
-# capped so the late stages stay humanly playable.
-func difficulty_scale() -> float:
-	return minf(1.5, 1.0 + (current_state.stage - 1) * 0.08)
-
-func pause_game():
-	current_state.is_paused = true
-	get_tree().paused = true
-
-func resume_game():
-	current_state.is_paused = false
-	get_tree().paused = false

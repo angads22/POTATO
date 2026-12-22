@@ -23,6 +23,11 @@ var tier: int = 1
 # when true the utensils swing in time with the music instead of idly
 var beat_sync: bool = false
 
+# where the utensil rail hangs (the kitchen moves it out of the HUD's way)
+var rail_x := 560.0
+var rail_y := 26.0
+var rail_w := 380.0
+
 var board_rect := Rect2(400, 250, 480, 220)
 
 func _ready():
@@ -123,19 +128,19 @@ func _draw_window():
 
 # Hanging spatula, ladle and whisk that sway gently
 func _draw_utensil_rail():
-	draw_rect(Rect2(560, 26, 380, 7), Color(0.3, 0.2, 0.12))
-	draw_circle(Vector2(566, 30), 6.0, Color(0.22, 0.15, 0.09))
-	draw_circle(Vector2(934, 30), 6.0, Color(0.22, 0.15, 0.09))
+	draw_rect(Rect2(rail_x, rail_y, rail_w, 7), Color(0.3, 0.2, 0.12))
+	draw_circle(Vector2(rail_x + 6, rail_y + 4), 6.0, Color(0.22, 0.15, 0.09))
+	draw_circle(Vector2(rail_x + rail_w - 6, rail_y + 4), 6.0, Color(0.22, 0.15, 0.09))
 	var steel = Color(0.62, 0.64, 0.68)
 	var wood = Color(0.4, 0.26, 0.14)
 	for i in range(3):
-		var hx = 630.0 + i * 120.0
-		draw_circle(Vector2(hx, 33), 4.0, Color(0.22, 0.15, 0.09))
+		var hx = rail_x + rail_w * (0.184 + i * 0.316)
+		draw_circle(Vector2(hx, rail_y + 7), 4.0, Color(0.22, 0.15, 0.09))
 		var swing := sin(t * 1.3 + i * 2.1) * 0.07
 		if beat_sync and AudioManager.music_beat() >= 0.0:
 			# one full swing every two beats, alternating utensils
 			swing = sin(AudioManager.music_beat() * PI + i * PI) * 0.09
-		draw_set_transform(Vector2(hx, 36), swing, Vector2.ONE)
+		draw_set_transform(Vector2(hx, rail_y + 10), swing, Vector2.ONE)
 		match i:
 			0:  # spatula
 				draw_rect(Rect2(-3, 0, 6, 52), wood)
@@ -185,6 +190,10 @@ func _draw_arena_back(f: float):
 			var x := off
 			while x < SCREEN.x + 26.0:
 				var bob := sin(t * 3.0 + idx * 0.9 + row * 1.7) * 3.0
+				if beat_sync and AudioManager.music_beat() >= 0.0:
+					# rows hop on alternate beats, higher during FEVER
+					var lift := 14.0 if GameManager.current_state.fever_active else 6.0
+					bob = -absf(sin((AudioManager.music_beat() + row) * PI * 0.5 + (idx % 3) * 0.12)) * lift
 				draw_rect(Rect2(x - 13, ry + bob + 6, 26, 26), head_c)
 				draw_circle(Vector2(x, ry + bob), 12.0, head_c)
 				x += 26.0

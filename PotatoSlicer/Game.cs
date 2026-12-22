@@ -28,7 +28,8 @@ namespace PotatoSlicer
         bool   quit;
         int    lives;                             // run ends at 0
         bool   dead;
-        int    hiScore;  bool newBest;
+        int    hiScore;  bool newBest;   // hiScore spans all modes...
+        int    modeBest;                          // ...the results compare within one
         int    cP, cGr, cGd, cPo, cMs, cTotal;  // cut-quality counters
         double rxnSum;                            // sum of decision times (ms)
         int    stageBase;                         // score at start of stage
@@ -57,6 +58,10 @@ namespace PotatoSlicer
         int      kEq;       // equipped knife index
         Potato[] pots;
         Random   rng = new Random();
+        // The sweet potato's mid-sweep reversals draw a time-dependent number of
+        // values. They get their own stream so they can't shift the potatoes and
+        // orders `rng` deals: the Daily has to be the same for everyone.
+        Random   chaosRng = new Random();
 
         // ────────────────────────────────────────────────────────
         //  Constructor  —  content comes from GameData
@@ -310,6 +315,7 @@ namespace PotatoSlicer
             int gh = Math.Max(4, (int)Math.Round(k.Gh * sharp / p.Hard));
             int gd = Math.Max(6, (int)Math.Round(k.Gd * sharp / p.Hard));
 
+            bool landed = false;   // did any cut connect?
             for (int cut = 0; cut < p.Cuts; cut++)
             {
                 if (quit) return;
@@ -334,7 +340,9 @@ namespace PotatoSlicer
                 bool quick = rxn < 1500.0 &&
                              (q == CutQuality.Perfect || q == CutQuality.Great || q == CutQuality.Good);
                 if (quick) pts += pts / 4;
-                int comboBefore = combo;
+                int comboBefore = combo, streakBefore = fvStr;
+                bool feverBefore = fever;
+                if (q == CutQuality.Perfect || q == CutQuality.Great || q == CutQuality.Good) landed = true;
                 UpdStats(q);
                 score  += pts;
                 cTotal++;
@@ -349,6 +357,7 @@ namespace PotatoSlicer
                     {
                         shieldActive = false;
                         combo = comboBefore;          // forgiven — keep the chain
+                        fvStr = streakBefore; fever = feverBefore;
                         if (cMs > 0) cMs--;           // and don't log the miss
                         Ink(ConsoleColor.Cyan); Ctr("COMBO SHIELD! Miss forgiven.");
                         Console.ResetColor();
@@ -367,7 +376,7 @@ namespace PotatoSlicer
             }
             pendingSharp = false; pendingSlow = false;   // consumed by this potato
 
-            if (p == pots[GOLD])
+            if (p == pots[GOLD] && landed)
             {
                 coins += 15;
                 gotGolden = true;
@@ -511,7 +520,7 @@ namespace PotatoSlicer
             double dir  = 1.0;
 
             // Schedule first chaos flip for sweet potato
-            double nextChaos = p.Chaotic ? 0.8 + rng.NextDouble() * 1.2 : double.MaxValue;
+            double nextChaos = p.Chaotic ? 0.8 + chaosRng.NextDouble() * 1.2 : double.MaxValue;
 
             // Drain any queued keypresses
             while (Console.KeyAvailable) Console.ReadKey(true);
@@ -548,7 +557,7 @@ namespace PotatoSlicer
                 if (p.Chaotic && t > nextChaos)
                 {
                     dir       = -dir;
-                    nextChaos = t + 0.4 + rng.NextDouble() * 1.6;
+                    nextChaos = t + 0.4 + chaosRng.NextDouble() * 1.6;
                 }
 
                 // Draw bar and live stats
@@ -804,7 +813,7 @@ namespace PotatoSlicer
             Console.WriteLine();
             Ink(ConsoleColor.White); Ctr("FINAL SCORE: " + score);
             if (newBest)          { Ink(ConsoleColor.Green);    Ctr("*** NEW HIGH SCORE! ***"); }
-            else if (hiScore > 0) { Ink(ConsoleColor.DarkGray); Ctr("Best: " + hiScore); }
+            else if (modeBest > 0) { Ink(ConsoleColor.DarkGray); Ctr("Best in this mode: " + modeBest); }
             Console.WriteLine();
 
             FinalStats();
@@ -838,7 +847,7 @@ namespace PotatoSlicer
             Console.WriteLine();
             Ink(ConsoleColor.White); Ctr("FINAL SCORE: " + score);
             if (newBest)          { Ink(ConsoleColor.Green);    Ctr("*** NEW HIGH SCORE! ***"); }
-            else if (hiScore > 0) { Ink(ConsoleColor.DarkGray); Ctr("Best: " + hiScore); }
+            else if (modeBest > 0) { Ink(ConsoleColor.DarkGray); Ctr("Best in this mode: " + modeBest); }
             Console.WriteLine();
 
             FinalStats();

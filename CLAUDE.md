@@ -51,6 +51,7 @@ There is no unit-test project — the console edition is validated only by `dotn
 cd godot
 godot --headless --import .                                             # compile check (fails on SCRIPT ERROR)
 godot --headless --path . res://tests/SmokeTest.tscn --quit-after 4000          # → "SMOKE OK"
+godot --headless --path . res://tests/KitchenRulesTest.tscn --quit-after 20000  # → "KITCHEN RULES OK"
 godot --headless --path . res://tests/BossSmokeTest.tscn --quit-after 2000      # → "BOSS SMOKE OK"
 godot --headless --path . res://tests/ConcertSmokeTest.tscn --quit-after 6000   # → "CONCERT SMOKE OK"
 godot --headless --path . res://tests/FarmSmokeTest.tscn --quit-after 600       # → "FARM SMOKE OK"
@@ -62,7 +63,9 @@ godot --headless --path . -s tests/farm/farm_sim.gd -- --all  # farm balance rep
 ```
 The smoke tests are auto-players: `SmokeTest.gd` plays a championship through two stage clears
 and FEVER (cuts when the beat-locked cursor is centred, locks the peel band, bins rotten
-potatoes), `BossSmokeTest.gd` beats the Colossal Spud, `ConcertSmokeTest.gd` checks chart
+potatoes), `KitchenRulesTest.gd` checks what an auto-player
+can't notice (scoring, the FEVER meter, beat lamps, Endless bosses, duel fairness and session
+clean-up), `BossSmokeTest.gd` beats the Colossal Spud, `ConcertSmokeTest.gd` checks chart
 determinism then plays a whole Concert song (chops, holds, bins), `FarmSmokeTest.gd` drives the
 Spudling Acres scene with synthetic keys/clicks and `FarmClock` time travel (Tend, Collect,
 Spudlings, the Catalog, sprinklers, butterflies, the Farm Book), `TownSmokeTest.gd` uses the town
@@ -79,7 +82,8 @@ migration run a fresh `user://`** (`XDG_DATA_HOME=$(mktemp -d) godot …`, or cl
 those steps its own. Headless farm/town input goes through `get_tree().root.push_input(ev, true)`
 or `scene.handle_input(ev)` (`Input.parse_input_event` never reaches the 0x0 headless window);
 set `keycode == physical_keycode` so keys aren't read as AZERTY movement aliases.
-`tests/Screenshot.tscn` captures frames (run under `xvfb-run … --rendering-driver opengl3`).
+`tests/Screenshot.tscn` captures every screen and kitchen mechanic as PNGs into `$SHOT_DIR` (run
+under `xvfb-run … --rendering-driver opengl3`; its header has the full command).
 
 ### Web edition (`web/`)
 ```sh
@@ -98,7 +102,7 @@ inlines them. `window.__bot = true` turns on an in-page autoplay that the smoke 
 
 - **build.yml** — `dotnet build` of the console project on every push to `main` and every PR.
 - **godot.yml** — runs when `godot/**` (or the web composer port) changes: import/compile check,
-  the six smoke tests, the farm balance gate (`FarmBalanceTest`), the farm save-migration test,
+  the six smoke tests, the kitchen rules test, the farm balance gate (`FarmBalanceTest`), the farm save-migration test,
   and the Godot↔web composer parity check. The farm, town, balance and migration steps also fail
   on any `SCRIPT ERROR` in their log (runtime ones included) and each run on a fresh `user://`
   (`XDG_DATA_HOME`). Every Godot step has `timeout-minutes: 5` (balance: 8), since the farm
@@ -183,13 +187,21 @@ beat is the minigame's `beat_origin`. Cursors are pure functions of `AudioManage
 never accumulate frame deltas. The classic sweep (`set_sweep(4.0)`) crosses the centre on beat 3,
 the snare of every kitchen groove (all kitchen styles are "half-time": snare on beat 3 only).
 
+**FEVER is a meter** (`GameManager.charge_fever` / `activate_fever`, fed by
+`GameplayController.feed_fever`): it counts down in `GameManager._process`, so it freezes with the
+pause menu and dies with the run — don't go back to a `SceneTreeTimer`. Concert runs its own FEVER.
+**A LAN duel ends at the main menu** (`MultiplayerManager.leave_game()`); anything that affects the
+potato sequence must come from the shared seed only, never from the player's save.
+
 **Minigames are the main extension point.** Every cut mechanic in `scripts/minigames/` extends
 `MinigameBase.gd` and is wired into `GameplayController._create_minigame()`. To add one: subclass
 `MinigameBase`, call `super.start_minigame(potato, origin_beat)`, drive visuals from `beats()` /
 `sweep_cursor()` (use `change_sweep()` to change speed without a jump), express timeouts in beats,
 implement `_on_primary_input()` / `_on_secondary_input()`, set `cut_result.quality`
-(PERFECT/GREAT/GOOD/MISS/FAIL) and `cut_result.score_multiplier` (0.0–1.5), call `end_minigame()`,
-then register it in `_create_minigame()`.
+(PERFECT/GREAT/GOOD/MISS/FAIL),
+`cut_result.offset_beats` (drives the early/late note and the quick-cut bonus) and `cut_result.score_multiplier` (0.0–1.5), call `end_minigame()`
+(the track lingers and fades: draw while `shown()`, and pass `draw_timing_track` the beats the
+cursor is really centred on), then register it in `_create_minigame()`.
 
 **Concert mode** (`scripts/concert/`, `scenes/Concert/`) is a note-highway rhythm mode:
 `ConcertChart` derives a song's identity from a seed (`spec_for_seed`, `daily_seed`, `SETLIST`)

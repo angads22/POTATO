@@ -47,6 +47,7 @@ func _on_primary_input():
 	has_cut = true
 	cursor = sweep_cursor()
 	var s = zone_scale()
+	cut_result.offset_beats = sweep_offset()
 	var q = judge(abs(cursor - 0.5), BASE_PERFECT_W * s, BASE_GREAT_W * s, BASE_GOOD_W * s)
 	cut_result.quality = q
 	cut_result.score_multiplier = multiplier_for(q)
@@ -54,8 +55,8 @@ func _on_primary_input():
 	end_minigame()
 
 func _draw():
-	if not is_active:
+	if not shown():
 		return
 	var s = zone_scale()
-	draw_timing_track(cursor, BASE_PERFECT_W * s, BASE_GREAT_W * s, BASE_GOOD_W * s, has_cut)
-	draw_hint("[SPACE] The zone shrinks every beat — cut fast!")
+	draw_timing_track(cursor, BASE_PERFECT_W * s, BASE_GREAT_W * s, BASE_GOOD_W * s, has_cut, [1, 3])
+	draw_hint("[SPACE] Beat 2 or 4 — the zone shrinks every beat!")

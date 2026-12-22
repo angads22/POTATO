@@ -56,6 +56,8 @@ func _input(event: InputEvent):
 						ip_chars.pop_back()
 						queue_redraw()
 				KEY_ESCAPE:
+					MultiplayerManager.leave_game()   # may still be connecting
+					status_msg = ""
 					phase = Phase.MENU
 					queue_redraw()
 				_:
@@ -97,11 +99,11 @@ func _on_peer_joined():
 		status_msg = "Opponent connected!"
 		phase = Phase.CONNECTED
 		queue_redraw()
-		await get_tree().create_timer(1.2).timeout
-		_start()
+		_start_after(1.2)
 
 func _on_peer_left():
 	if phase == Phase.CONNECTED:
+		MultiplayerManager.leave_game()
 		status_msg = "Opponent disconnected."
 		phase = Phase.ERROR
 		queue_redraw()
@@ -116,8 +118,13 @@ func _on_game_ready():
 	phase = Phase.CONNECTED
 	status_msg = "Connected! Starting…"
 	queue_redraw()
-	await get_tree().create_timer(1.0).timeout
-	_start()
+	_start_after(1.0)
+
+# Start the match shortly, unless the opponent leaves (or we back out) first.
+func _start_after(sec: float):
+	await get_tree().create_timer(sec).timeout
+	if is_inside_tree() and phase == Phase.CONNECTED and MultiplayerManager.linked:
+		_start()
 
 func _start():
 	GameManager.start_game("championship")

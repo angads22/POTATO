@@ -42,7 +42,7 @@ func _on_secondary_input():
 	end_minigame()
 
 func _draw():
-	if not is_active:
+	if not shown():
 		return
 	var font = ThemeDB.fallback_font
 	var pulse = beat_pulse(3.0)
@@ -53,11 +53,14 @@ func _draw():
 
 	var warning = "ROTTEN POTATO!"
 	var ws = font.get_string_size(warning, HORIZONTAL_ALIGNMENT_CENTER, -1, 42)
-	draw_string(font, Vector2(640 - ws.x / 2, 130), warning, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color.ORANGE_RED)
+	var wp := Vector2(640 - ws.x / 2, 530)
+	draw_string_outline(font, wp, warning, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, 10, Color(0.13, 0.05, 0.03))
+	draw_string(font, wp, warning, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color(1.0, 0.45, 0.25))
 
 	# countdown in beats: one segment per beat, draining
 	var left := clampf(DODGE_BEATS - maxf(0.0, beats()), 0.0, DODGE_BEATS)
 	var seg_w := 400.0 / DODGE_BEATS
+	draw_rect(Rect2(438, 556, 404, 24), Color(0.1, 0.05, 0.04, 0.8))
 	draw_rect(Rect2(438, 556, 404, 24), Color(1, 1, 1, 0.4), false, 2.0)
 	for i in int(DODGE_BEATS):
 		var f := clampf(left - i, 0.0, 1.0)
